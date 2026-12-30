@@ -98,9 +98,27 @@ declare function body:content-type ($request as map(*)) as map(*) {
 
         let $registry := substring-before($media-type, "/")
 
+        (: RFC 6839: a media type with a structured syntax suffix ("+json", "+xml") is parsed
+         : as, and validated against the same schema as, the corresponding declared plain type.
+         : That way a client may mirror a negotiated representation type in its Content-Type —
+         : application/reconciliation.v1+json for a route declaring application/json — without
+         : every such type having to be enumerated in the OpenAPI document. :)
+        let $suffix-compatible-type :=
+            if (not(contains($media-type, "+")))
+            then ()
+            else if (ends-with($media-type, "+json"))
+            then ("application/json", "text/json")
+            else if (ends-with($media-type, "+xml"))
+            then ("application/xml", "text/xml")
+            else ()
+        let $declared-type := head((
+            $media-type[. = $defined-content-types],
+            $suffix-compatible-type[. = $defined-content-types]
+        ))
+
         return
             if (
-                $media-type = $defined-content-types or (
+                exists($declared-type) or (
                     $defined-content-types = "*/*" and
                     $registry = (
                         "application", "audio", "example", "font", "image",
@@ -112,7 +130,7 @@ declare function body:content-type ($request as map(*)) as map(*) {
                 "media-type": $media-type,
                 "charset": $charset,
                 "registry": $registry,
-                "schema": $content?($media-type)?schema,
+                "schema": $content?($declared-type)?schema,
                 "format": 
                     if ($media-type = ("application/json", "text/json")) 
                     then "json" 
